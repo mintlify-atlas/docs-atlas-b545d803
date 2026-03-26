@@ -1,97 +1,65 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Karpenter"
+description: "Open-source Kubernetes node autoscaler for AWS — provision right-sized EC2 instances automatically based on pod scheduling requirements."
 ---
 
-## Setting up
+Karpenter watches for unschedulable pods and automatically provisions the right EC2 instances to run them — no node groups, no over-provisioning, no manual scaling rules. When nodes are no longer needed, Karpenter removes them.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Install Karpenter" icon="rocket" href="/getting-started/installation">
+    Deploy Karpenter on your EKS cluster with Helm in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Core concepts" icon="book" href="/concepts/nodepools">
+    Understand NodePools, NodeClasses, scheduling, and disruption.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Migrate from Cluster Autoscaler" icon="arrow-right-arrow-left" href="/getting-started/migrating-from-cas">
+    Step-by-step guide to replace Cluster Autoscaler with Karpenter.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Reference" icon="code" href="/reference/settings">
+    Configuration settings, metrics, instance types, and more.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How Karpenter works
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Karpenter watches for unschedulable pods">
+    When the Kubernetes scheduler marks pods as unschedulable due to insufficient resources, Karpenter detects them immediately.
+  </Step>
+  <Step title="Karpenter evaluates scheduling constraints">
+    Karpenter evaluates resource requests, node selectors, affinities, tolerations, and topology spread constraints to determine exactly what nodes are needed.
+  </Step>
+  <Step title="Karpenter provisions the right nodes">
+    Using your `NodePool` and `EC2NodeClass` configuration, Karpenter selects the optimal EC2 instance types and launches them — including Spot instances for cost savings.
+  </Step>
+  <Step title="Karpenter consolidates and cleans up">
+    As workloads change, Karpenter continuously consolidates underutilized nodes and removes nodes that are no longer needed, keeping your cluster efficient.
+  </Step>
+</Steps>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Key features
 
-## Need inspiration?
+<CardGroup cols={2}>
+  <Card title="NodePools" icon="layer-group" href="/concepts/nodepools">
+    Define constraints, limits, and disruption policies for groups of nodes.
+  </Card>
+  <Card title="EC2NodeClasses" icon="aws" href="/concepts/nodeclasses">
+    Configure AWS-specific settings: AMIs, subnets, security groups, and more.
+  </Card>
+  <Card title="Intelligent scheduling" icon="sitemap" href="/concepts/scheduling">
+    Leverage resource requests, affinities, topology spread, and well-known labels.
+  </Card>
+  <Card title="Disruption & consolidation" icon="rotate" href="/concepts/disruption">
+    Automate node consolidation, drift detection, and graceful termination.
+  </Card>
+  <Card title="AMI management" icon="image" href="/guides/managing-amis">
+    Control AMI selection, pinning, and automated replacement strategies.
+  </Card>
+  <Card title="Capacity reservations" icon="server" href="/guides/capacity-reservations">
+    Use EC2 capacity reservations and On-Demand Capacity Reservations with Karpenter.
+  </Card>
+</CardGroup>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  Karpenter v1 is the first stable API release. Any future incompatible API changes will require a v2 version. It is safe for production use.
+</Note>

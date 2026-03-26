@@ -1,0 +1,721 @@
+---
+title: 'EC2NodeClasses'
+description: 'Configure AWS-specific settings for nodes with EC2NodeClass resources.'
+keywords: ['ec2nodeclass', 'nodeclass', 'ami', 'subnet', 'security group', 'karpenter', 'aws']
+---
+
+EC2NodeClasses enable configuration of AWS-specific settings for nodes provisioned by Karpenter. Each NodePool must reference an EC2NodeClass using `spec.template.spec.nodeClassRef`. Multiple NodePools can reference the same EC2NodeClass.
+
+```yaml
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: default
+spec:
+  template:
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+```
+
+## Full EC2NodeClass example
+
+```yaml
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  # AMI family — controls UserData generation and default block device mappings
+  amiFamily: AL2
+
+  # Required: selects AMIs for Karpenter to use
+  amiSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "${CLUSTER_NAME}"
+        environment: test
+    - name: my-ami
+    - id: ami-123
+    - ssmParameter: my-custom-parameter
+
+  # Required: selects subnets for node network interfaces
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "${CLUSTER_NAME}"
+        environment: test
+    - id: subnet-09fa4a0a8f233a921
+
+  # Required: selects security groups attached to instances
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "${CLUSTER_NAME}"
+        environment: test
+    - name: my-security-group
+    - id: sg-063d7acfb4b06c82c
+
+  # IAM role for node identity (specify role OR instanceProfile)
+  role: "KarpenterNodeRole-${CLUSTER_NAME}"
+
+  # Kubelet configuration
+  kubelet:
+    podsPerCore: 2
+    maxPods: 20
+    systemReserved:
+      cpu: 100m
+      memory: 100Mi
+      ephemeral-storage: 1Gi
+    kubeReserved:
+      cpu: 200m
+      memory: 100Mi
+      ephemeral-storage: 3Gi
+    evictionHard:
+      memory.available: 5%
+      nodefs.available: 10%
+      nodefs.inodesFree: 10%
+    evictionSoft:
+      memory.available: 500Mi
+      nodefs.available: 15%
+      nodefs.inodesFree: 15%
+    evictionSoftGracePeriod:
+      memory.available: 1m
+      nodefs.available: 1m30s
+      nodefs.inodesFree: 2m
+    evictionMaxPodGracePeriod: 60
+    imageGCHighThresholdPercent: 85
+    imageGCLowThresholdPercent: 80
+    cpuCFSQuota: true
+    clusterDNS: ["10.0.1.100"]
+
+  # Propagates tags to all EC2 resources
+  tags:
+    team: team-a
+    app: team-a-app
+
+  # Configures Instance Metadata Service (IMDS)
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 1
+    httpTokens: required
+
+  # EBS volume configuration
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 100Gi
+        volumeType: gp3
+        iops: 10000
+        encrypted: true
+        kmsKeyID: "1234abcd-12ab-34cd-56ef-1234567890ab"
+        deleteOnTermination: true
+        throughput: 125
+        snapshotID: snap-0123456789
+
+  # Use instance-store volumes for ephemeral storage
+  instanceStorePolicy: RAID0
+
+  # Custom bootstrapping UserData
+  userData: |
+    echo "Hello world"
+
+  # Enable 1-minute CloudWatch metrics
+  detailedMonitoring: true
+
+  # Whether to assign a public IP address
+  associatePublicIPAddress: true
+```
+
+## spec.amiSelectorTerms
+
+AMI selector terms are **required** and configure which AMIs Karpenter uses. Terms are ORed together; conditions within a single term are ANDed.
+
+```yaml
+amiSelectorTerms:
+  - tags:
+      karpenter.sh/discovery: "${CLUSTER_NAME}"
+      environment: test
+  - name: my-ami
+  - id: ami-123
+  - ssmParameter: my-custom-parameter
+```
+
+### alias
+
+Use an `alias` to automatically select EKS-optimized AMIs. An alias is formatted as `family@version`.
+
+Supported families:
+- `al2`
+- `al2023`
+- `bottlerocket`
+- `windows2019`
+- `windows2022`
+- `windows2025`
+
+The version can be `latest` or pinned to a specific release:
+
+```yaml
+# Pin AL2023 to a specific release date
+amiSelectorTerms:
+  - alias: al2023@v20240703
+```
+
+```yaml
+# Pin Bottlerocket to a semantic version
+amiSelectorTerms:
+  - alias: bottlerocket@v1.20.4
+```
+
+<Warning>
+Using `latest` is not recommended for production. A new AMI release will cause Karpenter to drift all out-of-date nodes. Evaluate new AMIs in a lower environment before rolling them into production.
+</Warning>
+
+<Note>
+An `alias` term is mutually exclusive — it cannot be specified alongside other selector terms. When an alias is used, `amiFamily` is inferred automatically.
+</Note>
+
+<Accordion title="Additional amiSelectorTerms examples">
+
+Select by tag:
+```yaml
+amiSelectorTerms:
+  - tags:
+      karpenter.sh/discovery/MyClusterName: '*'
+```
+
+Select by name with wildcard:
+```yaml
+amiSelectorTerms:
+  - name: "*EKS*"
+```
+
+Select by ID:
+```yaml
+amiSelectorTerms:
+  - id: "ami-123"
+  - id: "ami-456"
+```
+
+Select by name and owner:
+```yaml
+amiSelectorTerms:
+  - name: my-ami
+    owner: self
+  - name: my-ami
+    owner: "0123456789"
+```
+
+Select using a custom SSM parameter:
+```yaml
+amiSelectorTerms:
+  - ssmParameter: "my-custom-parameter"
+```
+
+<Note>
+When using a custom SSM parameter, expand the `ssm:GetParameter` permissions on the Karpenter IAM role to include your parameter. The default policy only permits access to AWS public parameters.
+</Note>
+</Accordion>
+
+## spec.amiFamily
+
+Controls UserData generation and default block device mappings. Only required when **not** using an `alias` in `amiSelectorTerms` (the alias infers the family automatically).
+
+<Warning>
+Support for the Ubuntu AMIFamily was dropped in Karpenter v1.0.0. To continue using Ubuntu AMIs, use `amiSelectorTerms` to select Ubuntu AMIs and either manage UserData yourself with the `Custom` family, or use the `AL2` family (which has an identical UserData format, though long-term compatibility is not guaranteed).
+</Warning>
+
+<Tabs>
+  <Tab title="AL2023">
+    ```yaml
+    amiFamily: AL2023
+    ```
+
+    Generated UserData:
+    ```text
+    MIME-Version: 1.0
+    Content-Type: multipart/mixed; boundary="//"
+
+    --//
+    Content-Type: application/node.eks.aws
+
+    # Karpenter Generated NodeConfig
+    apiVersion: node.eks.aws/v1alpha1
+    kind: NodeConfig
+    spec:
+      cluster:
+        name: test-cluster
+        apiServerEndpoint: https://example.com
+        certificateAuthority: ca-bundle
+        cidr: 10.100.0.0/16
+      kubelet:
+        config:
+          maxPods: 110
+        flags:
+          - --node-labels=karpenter.sh/capacity-type=on-demand,karpenter.sh/nodepool=test
+
+    --//--
+    ```
+
+    <Warning>
+    AL2 support is dropped at Kubernetes 1.33. Kubernetes version 1.32 is the last version for which Amazon EKS releases AL2 AMIs.
+    </Warning>
+  </Tab>
+  <Tab title="AL2">
+    ```yaml
+    amiFamily: AL2
+    ```
+
+    <Note>
+    Karpenter automatically generates a call to `/etc/eks/bootstrap.sh` as part of the UserData. Do not call this script yourself in `spec.userData` when using `amiFamily: AL2`. Use the `Custom` family if you need full control.
+    </Note>
+  </Tab>
+  <Tab title="Bottlerocket">
+    ```yaml
+    amiFamily: Bottlerocket
+    ```
+
+    Generated UserData (TOML format):
+    ```toml
+    [settings]
+    [settings.kubernetes]
+    api-server = 'https://test-cluster'
+    cluster-certificate = 'ca-bundle'
+    cluster-name = 'test-cluster'
+    cluster-dns-ip = '10.100.0.10'
+    max-pods = 110
+
+    [settings.kubernetes.node-labels]
+    'karpenter.sh/capacity-type' = 'on-demand'
+    'karpenter.sh/nodepool' = 'test'
+    ```
+  </Tab>
+  <Tab title="Windows">
+    ```yaml
+    amiFamily: Windows2022  # or Windows2019, Windows2025
+    ```
+
+    Generated UserData (PowerShell):
+    ```powershell
+    <powershell>
+    [string]$EKSBootstrapScriptFile = "$env:ProgramFiles\Amazon\EKS\Start-EKSBootstrap.ps1"
+    & $EKSBootstrapScriptFile -EKSClusterName 'test-cluster' -APIServerEndpoint 'https://test-cluster' -Base64ClusterCA 'ca-bundle' -KubeletExtraArgs '--node-labels="karpenter.sh/capacity-type=on-demand,karpenter.sh/nodepool=test" --max-pods=110' -DNSClusterIP '10.100.0.10'
+    </powershell>
+    ```
+  </Tab>
+  <Tab title="Custom">
+    ```yaml
+    amiFamily: Custom
+    ```
+
+    No default UserData is generated. You must provide all bootstrapping logic. The kubelet **must** add the taint `karpenter.sh/unregistered:NoExecute` via `--register-with-taints`. Karpenter will fail to register nodes without this taint.
+  </Tab>
+</Tabs>
+
+## spec.subnetSelectorTerms
+
+Selects which subnets Karpenter uses when launching instances. When launching nodes, Karpenter automatically chooses the subnet that matches the desired zone. If multiple subnets exist for a zone, the one with the most available IP addresses is used.
+
+Terms are ORed together; conditions within a single term are ANDed.
+
+```yaml
+subnetSelectorTerms:
+  - tags:
+      karpenter.sh/discovery: "${CLUSTER_NAME}"
+      environment: test
+  - id: subnet-09fa4a0a8f233a921
+```
+
+<Tip>
+Subnets can be specified by any tag, including `Name`. Wildcard (`*`) matching is supported.
+</Tip>
+
+<Accordion title="Subnet selector examples">
+
+Select by tag key:
+```yaml
+subnetSelectorTerms:
+  - tags:
+      karpenter.sh/discovery/MyClusterName: '*'
+```
+
+Select by name and tag:
+```yaml
+subnetSelectorTerms:
+  - tags:
+      Name: my-subnet
+      MyTag: ''
+```
+
+Select using multiple terms (OR):
+```yaml
+subnetSelectorTerms:
+  - tags:
+      Name: "my-subnet-1"
+  - tags:
+      Name: "my-subnet-2"
+```
+
+Select using wildcard:
+```yaml
+subnetSelectorTerms:
+  - tags:
+      Name: "*Public*"
+```
+
+Select by ID:
+```yaml
+subnetSelectorTerms:
+  - id: "subnet-09fa4a0a8f233a921"
+  - id: "subnet-0471ca205b8a129ae"
+```
+</Accordion>
+
+## spec.securityGroupSelectorTerms
+
+Selects which security groups are attached to launched instances. Terms are ORed; conditions within a term are ANDed.
+
+```yaml
+securityGroupSelectorTerms:
+  - tags:
+      karpenter.sh/discovery: "${CLUSTER_NAME}"
+      environment: test
+  - name: my-security-group
+  - id: sg-063d7acfb4b06c82c
+```
+
+<Note>
+When launching nodes, Karpenter attaches **all** security groups that match the selector. Avoid using the `kubernetes.io/cluster/$CLUSTER_NAME` tag for discovery — it may cause failures with the AWS Load Balancer controller, which only supports a single security group with that tag key. Use `karpenter.sh/discovery: $CLUSTER_NAME` instead.
+</Note>
+
+## spec.role and spec.instanceProfile
+
+You must specify exactly one of `role` or `instanceProfile`.
+
+<ParamField path="spec.role" type="string">
+  The IAM role name for node identity. Karpenter will manage the instance profile on your behalf.
+
+  ```yaml
+  role: "KarpenterNodeRole-$CLUSTER_NAME"
+  ```
+</ParamField>
+
+<ParamField path="spec.instanceProfile" type="string">
+  A pre-provisioned IAM instance profile. Karpenter will **not** manage this profile — you must create it and assign a role to it yourself.
+
+  ```yaml
+  instanceProfile: "KarpenterNodeInstanceProfile-${CLUSTER_NAME}"
+  ```
+
+  <Note>
+  For [private clusters](https://docs.aws.amazon.com/eks/latest/userguide/private-clusters.html) without public internet access, `spec.instanceProfile` is required. IAM doesn't support private VPC endpoints, so `spec.role` cannot be used in that context.
+  </Note>
+</ParamField>
+
+## spec.kubelet
+
+Optional kubelet configuration applied to all nodes using this EC2NodeClass.
+
+```yaml
+kubelet:
+  podsPerCore: 2
+  maxPods: 20
+  systemReserved:
+    cpu: 100m
+    memory: 100Mi
+    ephemeral-storage: 1Gi
+  kubeReserved:
+    cpu: 200m
+    memory: 100Mi
+    ephemeral-storage: 3Gi
+  evictionHard:
+    memory.available: 5%
+    nodefs.available: 10%
+    nodefs.inodesFree: 10%
+  evictionSoft:
+    memory.available: 500Mi
+    nodefs.available: 15%
+    nodefs.inodesFree: 15%
+  evictionSoftGracePeriod:
+    memory.available: 1m
+    nodefs.available: 1m30s
+    nodefs.inodesFree: 2m
+  evictionMaxPodGracePeriod: 60
+  imageGCHighThresholdPercent: 85
+  imageGCLowThresholdPercent: 80
+  cpuCFSQuota: true
+  clusterDNS: ["10.0.1.100"]
+```
+
+<Note>
+If you need to configure a kubelet field not exposed in `spec.kubelet`, set it via `spec.userData`. For example, to configure `maxPods` and `registryPullQPS` on AL2023:
+
+```yaml
+spec:
+  amiSelectorTerms:
+    - alias: al2023@v20240807
+  kubelet:
+    maxPods: 42
+  userData: |
+    apiVersion: node.eks.aws/v1alpha1
+    kind: NodeConfig
+    spec:
+      kubelet:
+        config:
+          registryPullQPS: 10
+```
+</Note>
+
+<AccordionGroup>
+  <Accordion title="Pods per core and max pods">
+    **podsPerCore** calculates max pod density dynamically by multiplying the value by the number of vCPUs. It's also passed to `--pods-per-core` on kubelet startup.
+
+    **maxPods** overrides the default pod density limit. Useful for small instances needing higher density or large instances needing lower density. Consider enabling [prefix assignment mode](https://aws.amazon.com/blogs/containers/amazon-vpc-cni-increases-pods-per-node-limits/) for small instance types.
+
+    When both are set, the minimum of `podsPerCore`-derived density and `maxPods` is used.
+  </Accordion>
+
+  <Accordion title="Reserved resources">
+    Karpenter automatically configures system and kube reserved resources. Override the defaults with:
+
+    ```yaml
+    kubelet:
+      systemReserved:
+        cpu: 100m
+        memory: 100Mi
+        ephemeral-storage: 1Gi
+      kubeReserved:
+        cpu: 200m
+        memory: 100Mi
+        ephemeral-storage: 3Gi
+    ```
+  </Accordion>
+
+  <Accordion title="Eviction thresholds">
+    Configure hard and soft eviction thresholds:
+
+    ```yaml
+    kubelet:
+      evictionHard:
+        memory.available: 500Mi
+        nodefs.available: 10%
+        nodefs.inodesFree: 10%
+        imagefs.available: 5%
+        pid.available: 7%
+      evictionSoft:
+        memory.available: 1Gi
+        nodefs.available: 15%
+        nodefs.inodesFree: 15%
+        imagefs.available: 10%
+        pid.available: 10%
+    ```
+
+    | Signal | Description |
+    |--------|-------------|
+    | `memory.available` | `node.status.capacity[memory] - node.stats.memory.workingSet` |
+    | `nodefs.available` | `node.stats.fs.available` |
+    | `nodefs.inodesFree` | `node.stats.fs.inodesFree` |
+    | `imagefs.available` | `node.stats.runtime.imagefs.available` |
+    | `imagefs.inodesFree` | `node.stats.runtime.imagefs.inodesFree` |
+    | `pid.available` | `node.stats.rlimit.maxpid - node.stats.rlimit.curproc` |
+  </Accordion>
+</AccordionGroup>
+
+## spec.blockDeviceMappings
+
+Controls the EBS volumes attached to provisioned nodes. Karpenter uses AMIFamily-specific defaults when not specified.
+
+```yaml
+blockDeviceMappings:
+  - deviceName: /dev/xvda
+    ebs:
+      volumeSize: 100Gi
+      volumeType: gp3
+      iops: 10000
+      encrypted: true
+      kmsKeyID: "1234abcd-12ab-34cd-56ef-1234567890ab"
+      deleteOnTermination: true
+      throughput: 125
+      snapshotID: snap-0123456789
+```
+
+<AccordionGroup>
+  <Accordion title="Default block device mappings by AMI family">
+    **AL2 / AL2023:**
+    ```yaml
+    blockDeviceMappings:
+      - deviceName: /dev/xvda
+        ebs:
+          volumeSize: 20Gi
+          volumeType: gp3
+          encrypted: true
+    ```
+
+    **Bottlerocket:**
+    ```yaml
+    blockDeviceMappings:
+      # Root/control volume
+      - deviceName: /dev/xvda
+        ebs:
+          volumeSize: 4Gi
+          volumeType: gp3
+          encrypted: true
+      # Data volume: containers, images, logs
+      - deviceName: /dev/xvdb
+        ebs:
+          volumeSize: 20Gi
+          volumeType: gp3
+          encrypted: true
+    ```
+
+    **Windows2019 / Windows2022 / Windows2025:**
+    ```yaml
+    blockDeviceMappings:
+      - deviceName: /dev/sda1
+        ebs:
+          volumeSize: 50Gi
+          volumeType: gp3
+          encrypted: true
+    ```
+
+    **Custom:** No default block device mappings.
+  </Accordion>
+</AccordionGroup>
+
+## spec.metadataOptions
+
+Controls exposure of the [Instance Metadata Service (IMDS)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-metadata.html) on launched instances.
+
+Defaults:
+
+```yaml
+metadataOptions:
+  httpEndpoint: enabled
+  httpProtocolIPv6: disabled
+  httpPutResponseHopLimit: 1  # Disables IMDS access from containers not on the host network
+  httpTokens: required
+```
+
+## spec.tags
+
+Propagates additional tags to all EC2 resources Karpenter creates (instances, EBS volumes, launch templates).
+
+Default tags added by Karpenter:
+```yaml
+Name: <node-name>
+karpenter.sh/nodeclaim: <nodeclaim-name>
+karpenter.sh/nodepool: <nodepool-name>
+karpenter.k8s.aws/ec2nodeclass: <ec2nodeclass-name>
+kubernetes.io/cluster/<cluster-name>: owned
+eks:eks-cluster-name: <cluster-name>
+```
+
+Additional tags:
+```yaml
+tags:
+  InternalAccountingTag: 1234
+  dev.corp.net/app: Calculator
+  dev.corp.net/team: MyTeam
+```
+
+<Note>
+You can override the default `Name` tag, but overriding restricted tag domains (`karpenter.sh`, `karpenter.k8s.aws`, `kubernetes.io/cluster`) is not allowed.
+</Note>
+
+## spec.userData
+
+Custom scripts or configuration to pass to nodes at startup. Karpenter merges your UserData with its generated defaults based on AMIFamily.
+
+```yaml
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: bottlerocket-example
+spec:
+  amiFamily: Bottlerocket
+  userData: |
+    [settings.kubernetes]
+    "kube-api-qps" = 30
+    "shutdown-grace-period" = "30s"
+    [settings.kubernetes.eviction-hard]
+    "memory.available" = "20%"
+```
+
+<Warning>
+For AL2023 and Bottlerocket, values set by Karpenter's generated configuration take precedence over values in `spec.userData`. This includes cluster name, endpoint, certificate authority, taints, labels, and kubelet configuration.
+</Warning>
+
+## spec.instanceStorePolicy
+
+Controls how [instance-store volumes](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/InstanceStorage.html) are handled. By default, they are ignored.
+
+Set to `RAID0` to use instance-store volumes for faster node ephemeral storage:
+
+```yaml
+instanceStorePolicy: RAID0
+```
+
+This sets the allocatable ephemeral storage to the total size of all instance-store volumes. Useful for workloads requiring low-latency NVMe SSD storage.
+
+<Tip>
+Since kubelet and containerd use the instance-store filesystem when `RAID0` is configured, consider using a smaller root EBS volume.
+</Tip>
+
+## spec.detailedMonitoring
+
+Enables [EC2 detailed monitoring](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-cloudwatch-new.html), which provides 1-minute CloudWatch metrics.
+
+```yaml
+detailedMonitoring: true
+```
+
+## spec.ipPrefixCount
+
+Sets the number of IPv4 (or IPv6, for IPv6 clusters) prefixes assigned to the network interface of each launched instance. When configured, Karpenter can schedule more pods per node by using IP prefix delegation. See the [EC2 Launch Template Network Interface Spec](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-ec2-launchtemplate-networkinterface.html) for details.
+
+```yaml
+ipPrefixCount: 1
+```
+
+<Note>
+When using `spec.associatePublicIPAddress: true` with EFA workloads that request **multiple** EFA resources, the instance will fail to launch — EC2 requires a single ENI when setting `associatePublicIPAddress`. Segregate EFA workloads into a separate NodePool/EC2NodeClass pair.
+</Note>
+
+## spec.capacityReservationSelectorTerms
+
+<Note>
+This field is in **Beta**.
+</Note>
+
+Selects [on-demand capacity reservations (ODCRs)](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-capacity-reservations.html) to make available to NodePools using this EC2NodeClass. Karpenter prioritizes this capacity before falling back to on-demand and spot.
+
+```yaml
+capacityReservationSelectorTerms:
+  - tags:
+      karpenter.sh/discovery: ${CLUSTER_NAME}
+  - id: cr-123
+  - instanceMatchCriteria: open
+```
+
+## status
+
+| Field | Description |
+|-------|-------------|
+| `status.subnets` | Resolved subnets (sorted by available IP count, descending) |
+| `status.securityGroups` | Resolved security groups |
+| `status.amis` | Resolved AMIs with architecture requirements |
+| `status.capacityReservations` | Resolved capacity reservations |
+| `status.instanceProfile` | Instance profile generated from `spec.role` |
+| `status.conditions` | Readiness conditions |
+
+### Status conditions
+
+| Condition | Description |
+|-----------|-------------|
+| `SubnetsReady` | Subnets discovered successfully |
+| `SecurityGroupsReady` | Security groups discovered successfully |
+| `InstanceProfileReady` | Instance profile discovered successfully |
+| `AMIsReady` | AMIs discovered successfully |
+| `Ready` | All conditions true; NodePools referencing this class are considered for scheduling |
+
+If a NodeClass is not ready, NodePools that reference it will not be considered for scheduling.

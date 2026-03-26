@@ -1,0 +1,350 @@
+---
+title: 'FAQ'
+description: 'Frequently asked questions about Karpenter on AWS.'
+keywords: ['karpenter', 'faq', 'questions', 'kubernetes', 'autoscaling', 'eks']
+---
+
+## General
+
+<AccordionGroup>
+  <Accordion title="Is Karpenter safe for production use?">
+    Karpenter v1 is the first stable Karpenter API. Any future incompatible API changes will require a v2 version.
+  </Accordion>
+
+  <Accordion title="How does a NodePool decide to manage a particular node?">
+    See [Configuring NodePools](/concepts#configuring-nodepools) for information on how Karpenter configures and manages nodes.
+  </Accordion>
+
+  <Accordion title="What cloud providers are supported?">
+    AWS is the first cloud provider supported by Karpenter, although it is designed to be used with other cloud providers as well.
+  </Accordion>
+
+  <Accordion title="Can I write my own cloud provider for Karpenter?">
+    Yes, but there is no documentation yet for it. Start with Karpenter's GitHub [cloudprovider](https://github.com/aws/karpenter-provider-aws/tree/v1.9.0/pkg/cloudprovider) documentation to see how the AWS provider is built. Note that other sections of the code will also require changes.
+  </Accordion>
+
+  <Accordion title="What operating system does Karpenter deploy on nodes?">
+    Karpenter uses the OS defined by the [AMI Family in your EC2NodeClass](/concepts/nodeclasses#specamifamily).
+  </Accordion>
+
+  <Accordion title="Can I provide my own custom operating system images?">
+    Yes. Karpenter has multiple mechanisms for configuring the [operating system](/concepts/nodeclasses/#specamiselectorterms) for your nodes.
+  </Accordion>
+
+  <Accordion title="Can Karpenter handle mixed-architecture clusters (arm vs. amd)?">
+    Yes. Karpenter is flexible to multi-architecture configurations using [well known labels](/concepts/scheduling#well-known-labels).
+  </Accordion>
+
+  <Accordion title="What RBAC access is required?">
+    All required RBAC rules can be found in the Helm chart templates:
+    - [clusterrole-core.yaml](https://github.com/aws/karpenter/blob/v1.9.0/charts/karpenter/templates/clusterrole-core.yaml)
+    - [clusterrole.yaml](https://github.com/aws/karpenter/blob/v1.9.0/charts/karpenter/templates/clusterrole.yaml)
+    - [rolebinding.yaml](https://github.com/aws/karpenter/blob/v1.9.0/charts/karpenter/templates/rolebinding.yaml)
+    - [role.yaml](https://github.com/aws/karpenter/blob/v1.9.0/charts/karpenter/templates/role.yaml)
+  </Accordion>
+
+  <Accordion title="Can I run Karpenter outside of a Kubernetes cluster?">
+    Yes, as long as the controller has network and IAM/RBAC access to the Kubernetes API and your cloud provider API.
+  </Accordion>
+
+  <Accordion title="What do I do if I encounter a security issue with Karpenter?">
+    Refer to [Reporting Security Issues](https://github.com/aws/karpenter/security/policy) for information on how to report Karpenter security issues.
+
+    <Warning>
+      Do not create a public GitHub issue for security vulnerabilities.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Compatibility
+
+<AccordionGroup>
+  <Accordion title="Which versions of Kubernetes does Karpenter support?">
+    See the [Compatibility Matrix in the Upgrade Section](/guides/upgrading#compatibility-matrix) to view the supported Kubernetes versions for each Karpenter release.
+  </Accordion>
+
+  <Accordion title="What Kubernetes distributions are supported?">
+    Karpenter documents integration with fresh or existing installations of the latest AWS Elastic Kubernetes Service (EKS). Other Kubernetes distributions (KOPs, etc.) can be used, but setting up cloud provider permissions for those distributions has not been documented.
+  </Accordion>
+
+  <Accordion title="How does Karpenter interact with AWS node group features?">
+    NodePools are designed to work alongside static capacity management solutions like EKS Managed Node Groups and EC2 Auto Scaling Groups. You can:
+    - Manage all capacity using NodePools
+    - Use a mixed model with both dynamic (Karpenter) and statically managed capacity
+    - Use a fully static approach
+
+    Most users are expected to use a mixed approach near-term and migrate to fully NodePool-managed capacity over time.
+  </Accordion>
+
+  <Accordion title="How does Karpenter interact with Kubernetes features?">
+    - **Kubernetes Cluster Autoscaler**: Karpenter can work alongside Cluster Autoscaler. See [Kubernetes Cluster Autoscaler](/concepts#kubernetes-cluster-autoscaler) for details.
+    - **Kubernetes Scheduler**: Karpenter focuses on scheduling pods that the Kubernetes scheduler has marked as unschedulable. See [Scheduling](/concepts/scheduling) for details.
+  </Accordion>
+</AccordionGroup>
+
+## Provisioning
+
+<AccordionGroup>
+  <Accordion title="What features does the Karpenter NodePool support?">
+    See the [NodePool API docs](/concepts/nodepools) for NodePool examples and descriptions of features.
+  </Accordion>
+
+  <Accordion title="Can I create multiple (team-based) NodePools on a cluster?">
+    Yes. NodePools can identify multiple teams based on labels. See the [NodePool API docs](/concepts/nodepools) for details.
+  </Accordion>
+
+  <Accordion title="If multiple NodePools are defined, which will my pod use?">
+    Pending pods will be handled by any NodePool that matches the pod's requirements. There is no ordering guarantee if multiple NodePools match.
+
+    <Tip>
+      Set up NodePools to be mutually exclusive. To explicitly target a specific NodePool, use the node selector `karpenter.sh/nodepool: my-nodepool`.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="How can I configure Karpenter to only provision pods for a particular namespace?">
+    There is no native support for namespace-based provisioning. Karpenter can be configured to provision a subset of pods using a combination of taints/tolerations and node selectors. This ensures that Karpenter, `kube-scheduler`, and other scheduling mechanisms all share an identical understanding of which pods can schedule on which nodes.
+
+    We recommend using Kubernetes native scheduling constraints to achieve namespace-based scheduling segregation. This can be enforced via policy agents — see [this example](https://blog.mikesir87.io/2022/01/creating-tenant-node-pools-with-karpenter/) for reference.
+  </Accordion>
+
+  <Accordion title="Can I add SSH keys to a NodePool?">
+    Karpenter does not offer a way to add SSH keys via NodePools or secrets to managed nodes. However, you can use Session Manager (SSM) or EC2 Instance Connect to gain shell access.
+
+    If you need access without AWS credentials, you can add SSH keys using EC2NodeClass User Data. See the [User Data section in the EC2NodeClass documentation](/concepts/nodeclasses/#specuserdata) for details. This approach is not recommended.
+  </Accordion>
+
+  <Accordion title="Can I set limits on CPU and memory for a NodePool?">
+    Yes. See the [NodePool API docs](/concepts/nodepools#speclimits) for examples and configuration details.
+  </Accordion>
+
+  <Accordion title="Can I mix spot and on-demand EC2 capacity types?">
+    Yes. See the [NodePool API docs](/concepts/nodepools#examples) for an example of combining Spot and On-Demand using a single NodePool with multiple capacity types.
+  </Accordion>
+
+  <Accordion title="Can I restrict EC2 instance types?">
+    - Attribute-based requests (e.g. "give me instances with at least X vCPUs") are currently not possible via direct attributes.
+    - You can select instances with special hardware, such as GPUs.
+    - Use the `node.kubernetes.io/instance-type` label in your NodePool's requirements to restrict to specific instance types.
+  </Accordion>
+
+  <Accordion title="Can I use bare metal instance types?">
+    Yes. Karpenter supports provisioning metal instance types when a NodePool's `node.kubernetes.io/instance-type` requirements only include `metal` instance types. If other instance types also fulfill pod requirements, Karpenter will prioritize all non-metal instance types before provisioning metal ones.
+  </Accordion>
+
+  <Accordion title="How does Karpenter dynamically select instance types?">
+    Karpenter batches pending pods and binpacks them based on CPU, memory, and GPU requirements — accounting for node overhead, VPC CNI resources, and DaemonSets. Karpenter [recommends C, M, and R instance families at Gen 3 or newer](/concepts/nodepools#spectemplatespecrequirements) for most generic workloads, but this can be constrained in the NodePool spec.
+
+    After identifying the most efficient instance type (smallest that fits the pod batch), Karpenter selects 59 additional larger instance types and passes all 60 options to the Amazon EC2 Fleet API.
+
+    The Fleet API uses the [Price Capacity Optimized allocation strategy](https://aws.amazon.com/blogs/compute/introducing-price-capacity-optimized-allocation-strategy-for-ec2-spot-instances/). For on-demand capacity this is equivalent to `lowest-price`. For spot, Fleet selects the instance type with the lowest price combined with the lowest interruption probability — this may not be the strictly cheapest spot option.
+  </Accordion>
+
+  <Accordion title="How does Karpenter calculate DaemonSet resource usage when simulating scheduling?">
+    Karpenter currently calculates applicable DaemonSets at the NodePool level using label selectors and taints. It does not evaluate whether DaemonSet requirements would exclude them from particular instance types that a NodePool could launch.
+
+    <Tip>
+      Use multiple NodePools with taints/tolerations or label selectors to limit DaemonSets to nodes launched from specific NodePools.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="What if there is no spot capacity available?">
+    The best defense against running out of spot capacity is to allow Karpenter to provision from as many distinct instance types as possible. Instance types with higher specs than required can still be cheaper in the spot market than on-demand instances.
+
+    When spot capacity is constrained, on-demand capacity may also be constrained since spot is fundamentally spare on-demand capacity. A diverse set of instance types increases the chance of continuing to launch both spot and on-demand capacity.
+
+    Karpenter models each instance type as a set of "offerings" (combinations of zone and capacity type). When the Fleet API returns an insufficient capacity error for spot, those specific offerings are temporarily removed from consideration so Karpenter can make forward progress with other options.
+  </Accordion>
+
+  <Accordion title="Does Karpenter support IPv6?">
+    Yes. Karpenter dynamically detects if you are running an IPv6 cluster by checking the `kube-dns` service's cluster IP. When using an AMI family such as `AL2`, Karpenter will automatically configure the EKS bootstrap script for IPv6.
+
+    Some EC2 instance types do not support IPv6. The Amazon VPC CNI only supports instance types running on the Nitro hypervisor. Add a requirement to your NodePool to restrict to Nitro instances:
+
+    ```yaml
+    apiVersion: karpenter.sh/v1
+    kind: NodePool
+    spec:
+      template:
+        spec:
+          requirements:
+            - key: karpenter.k8s.aws/instance-hypervisor
+              operator: In
+              values:
+                - nitro
+    ```
+
+    For more information, see the [EKS IPv6 CNI docs](https://docs.aws.amazon.com/eks/latest/userguide/cni-ipv6.html).
+
+    <Note>
+      Windows nodes do not support IPv6.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Why do I see extra nodes launched for pending pods that remain empty and are later removed?">
+    A DaemonSet, userData configuration, or other workload may apply a taint after a node is provisioned. Once the taint is applied, Karpenter detects that the original pod cannot schedule on the new node and provisions another node.
+
+    Typically, the taint is eventually removed from the original node and the pod schedules there, leaving the extra node unused and removed by consolidation. If the taint is not removed quickly enough, Karpenter may remove the original node before the pod can schedule, potentially creating an infinite loop.
+
+    Configure [startupTaints](/concepts/nodepools) to make Karpenter aware of temporary taints. For example, for Cilium:
+
+    ```yaml
+    apiVersion: karpenter.sh/v1
+    kind: NodePool
+    spec:
+      template:
+        spec:
+          startupTaints:
+            - key: node.cilium.io/agent-not-ready
+              effect: NoSchedule
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Scheduling
+
+<AccordionGroup>
+  <Accordion title="When using preferred scheduling constraints, why do correctly-launched nodes sometimes get consolidated immediately?">
+    `kube-scheduler` is responsible for scheduling pods, while Karpenter launches capacity. When using preferred scheduling constraints, `kube-scheduler` will schedule pods to any available node as soon as possible.
+
+    For example: if you scale up a deployment with a preferred zonal topology spread and no existing capacity can run the pods, Karpenter launches multiple nodes to satisfy the preference. If one node becomes ready slightly faster and has enough capacity for multiple pods, `kube-scheduler` schedules as many pods as possible to that single ready node — it doesn't consider the in-flight capacity that will be ready in a few seconds. If all pods fit on the single node, the remaining Karpenter-launched nodes are unused and removed by consolidation.
+  </Accordion>
+
+  <Accordion title="When deploying an additional DaemonSet, why doesn't Karpenter scale up nodes to support it?">
+    Karpenter will not scale up capacity for an additional DaemonSet on its own. The only pod that would schedule on a new node in that case is the DaemonSet pod itself, which provides no scaling benefit. Karpenter only accounts for DaemonSet overhead when calculating scale-ups for workload pods.
+
+    To prevent new DaemonSet pods from failing to schedule on existing nodes, [set a high priority with `preemptionPolicy: PreemptLowerPriority`](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/#example-priorityclass) on your DaemonSet pods. This guarantees DaemonSet pods schedule on all nodes and causes lower-priority pods to be [preempted](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/#preemption) and rescheduled onto new capacity that Karpenter will launch.
+  </Accordion>
+
+  <Accordion title="Why aren't my TopologySpreadConstraints spreading pods across zones?">
+    Karpenter provisions nodes according to `topologySpreadConstraints`. However, if the `minDomains` field is not set, the Kubernetes scheduler may schedule pods to nodes that do not fulfill zonal spread constraints — particularly when multiple nodes initialize at different times and one has enough capacity for several pods.
+
+    <Tip>
+      Use the [`minDomains` field in `topologySpreadConstraints`](https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/#topologyspreadconstraints-field), which is enabled by default starting in Kubernetes 1.27.
+    </Tip>
+
+    An alternative workaround (before `minDomains` was available) is to launch lower-priority pause containers in each zone before launching your target pods. The pause pods would be preempted when your higher-priority pods are scheduled.
+  </Accordion>
+</AccordionGroup>
+
+## Workloads
+
+<AccordionGroup>
+  <Accordion title="How can a developer deploying pods take advantage of Karpenter?">
+    See [Application developer](/concepts#application-developer) for a description of how Karpenter matches nodes with pod requests.
+  </Accordion>
+
+  <Accordion title="Can I use Karpenter with EBS disks per availability zone?">
+    Yes. Karpenter automatically detects PVC topology requirements. See [Scheduling](/concepts/scheduling) for details.
+  </Accordion>
+
+  <Accordion title="Can I set --max-pods on my nodes?">
+    Yes. See the [KubeletConfiguration section in the EC2NodeClass docs](/concepts/nodeclasses#speckubelet) to learn more.
+  </Accordion>
+
+  <Accordion title="Why do the Windows2019, Windows2022, and Windows2025 AMI families only support Windows Server Core?">
+    The difference between Core and Full variants is that Core is a minimal OS with no GUI or desktop experience. The `Windows2019`, `Windows2022`, and `Windows2025` AMI families use Windows Server Core for simplicity.
+
+    If required, you can specify a custom AMI to run Windows Server Full. For example, to use Windows Server 2022 Full for Kubernetes 1.34, configure an `amiSelector` that references the AMI name:
+
+    ```yaml
+    amiSelectorTerms:
+      - name: Windows_Server-2022-English-Full-EKS_Optimized-1.34*
+    ```
+
+    See the [Amazon EKS optimized Windows AMI](https://docs.aws.amazon.com/eks/latest/userguide/eks-optimized-windows-ami.html) documentation for more details.
+  </Accordion>
+
+  <Accordion title="Can I use Karpenter to scale my workload's pods?">
+    No. Karpenter is a node autoscaler — it creates new nodes in response to unschedulable pods. Scaling pods themselves is outside its scope.
+
+    For pod scaling, consider:
+    - [Vertical Pod Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler) for scaling individual pod resources
+    - [Horizontal Pod Autoscaler](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/) for scaling replicas
+    - [KEDA](https://keda.sh/) for event-driven autoscaling
+  </Accordion>
+</AccordionGroup>
+
+## Deprovisioning
+
+<AccordionGroup>
+  <Accordion title="How does Karpenter deprovision nodes?">
+    See [Deprovisioning nodes](/concepts/disruption) for information on how Karpenter deprovisions nodes.
+  </Accordion>
+</AccordionGroup>
+
+## Upgrading Karpenter
+
+<AccordionGroup>
+  <Accordion title="How do I upgrade Karpenter?">
+    Karpenter is a controller that runs in your cluster, but unlike the Cluster Autoscaler, it is not tied to a specific Kubernetes version. Use your existing upgrade mechanisms to keep Karpenter up to date on bug fixes and new features.
+
+    Karpenter requires proper permissions in the `KarpenterNode IAM Role` and the `KarpenterController IAM Role`. To upgrade to version `$VERSION`, ensure both roles have the permissions described in the CloudFormation template at `https://karpenter.sh/$VERSION/getting-started/getting-started-with-karpenter/cloudformation.yaml`.
+
+    For full upgrade instructions, see the [Upgrade Guide](/guides/upgrading).
+  </Accordion>
+</AccordionGroup>
+
+## Upgrading a Kubernetes cluster
+
+<AccordionGroup>
+  <Accordion title="How do I upgrade an EKS cluster with Karpenter?">
+    <Note>
+      Always validate AMIs in lower environments before using them in production. Read [Managing AMIs](/guides/managing-amis) to understand best practices. If using a custom AMI, trigger the rollout of new worker node images by publishing a new AMI with matching tags or updating the `amiSelector` field.
+    </Note>
+
+    Karpenter's default behavior will upgrade your nodes after you upgrade your EKS cluster. Karpenter uses [drift](/concepts/disruption#drift) to keep nodes in sync with the EKS control plane version. Drift is enabled by default starting in `v0.33` and will auto-discover new AMIs as soon as the cluster is upgraded.
+
+    <Steps>
+      <Step title="Upgrade the EKS cluster control plane">
+        Follow the [EKS cluster upgrade instructions](https://docs.aws.amazon.com/eks/latest/userguide/update-cluster.html).
+      </Step>
+      <Step title="Karpenter drifts and replaces nodes automatically">
+        After the upgrade, Karpenter detects that Karpenter-provisioned nodes are using AMIs for the previous cluster version and begins replacing them with nodes using the new EKS Optimized AMIs. Karpenter respects [Pod Disruption Budgets](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/) and automatically [replaces, cordons, and drains nodes](/concepts/disruption#control-flow).
+      </Step>
+    </Steps>
+
+    <Tip>
+      Follow Kubernetes best practices by setting appropriate pod [Resource Quotas](https://kubernetes.io/docs/concepts/policy/resource-quotas/) and configuring PDBs to best support pods moving to new nodes during the upgrade.
+    </Tip>
+  </Accordion>
+</AccordionGroup>
+
+## Interruption handling
+
+<AccordionGroup>
+  <Accordion title="Should I use Karpenter interruption handling alongside Node Termination Handler?">
+    No. We recommend against using Node Termination Handler (NTH) alongside Karpenter due to conflicts that can occur when both components handle the same events.
+  </Accordion>
+
+  <Accordion title="Why should I migrate from Node Termination Handler?">
+    Karpenter's native interruption handling offers two main benefits over the standalone NTH component:
+
+    1. You don't need to manage and maintain a separate component exclusively for interruption events.
+    2. Karpenter's native interruption handling coordinates with other deprovisioning mechanisms (consolidation, expiration, etc.) so they are mutually aware.
+  </Accordion>
+
+  <Accordion title="Why am I receiving QueueNotFound errors when I set --interruption-queue?">
+    Karpenter requires an SQS queue that receives event messages from EC2 and health services in order to process interruption events for nodes.
+
+    - See [Interruption Handling docs](/concepts/disruption/#interruption) for the types of events Karpenter handles.
+    - See the [Getting Started Guide](/getting-started/installation#set-up-interruption-handling) for instructions on provisioning the SQS queue and EventBridge rules.
+  </Accordion>
+</AccordionGroup>
+
+## Consolidation
+
+<AccordionGroup>
+  <Accordion title="Why do I sometimes see an extra node launched during a deployment update that remains empty and is later removed?">
+    Consolidation packs pods tightly onto nodes, which can leave little free allocatable CPU/memory. If a deployment uses a non-zero `maxSurge` strategy (the default is 25%), the surge pods may have no room to run on existing nodes. Karpenter launches a new node for the surge pods and then removes it once it's no longer needed.
+  </Accordion>
+</AccordionGroup>
+
+## Logging
+
+<AccordionGroup>
+  <Accordion title="How do I customize or configure the log output?">
+    Karpenter uses [uber-go/zap](https://github.com/uber-go/zap) for logging. Customize log output by editing the `data.zap-logger-config` field in the [configmap-logging.yaml](https://github.com/aws/karpenter/blob/main/charts/karpenter/templates/configmap-logging.yaml) ConfigMap.
+
+    Available configuration options are specified in the [zap.Config godocs](https://pkg.go.dev/go.uber.org/zap#Config).
+  </Accordion>
+</AccordionGroup>

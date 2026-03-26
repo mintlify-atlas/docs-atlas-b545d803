@@ -1,0 +1,88 @@
+{
+  "projectType": "infrastructure",
+  "projectName": "Karpenter",
+  "projectDescription": "Karpenter is an open-source Kubernetes node autoscaler for AWS that automatically provisions right-sized EC2 instances based on pod scheduling requirements.",
+  "theme": "aspen",
+  "primaryColor": "#5c64b4",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "getting-started/installation",
+              "getting-started/migrating-from-cas"
+            ]
+          },
+          {
+            "group": "Concepts",
+            "pages": [
+              "concepts/nodepools",
+              "concepts/nodeclasses",
+              "concepts/scheduling",
+              "concepts/disruption",
+              "concepts/nodeclaims",
+              "concepts/nodeoverlays"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/managing-amis",
+              "guides/capacity-reservations",
+              "guides/upgrading"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/settings",
+              "reference/instance-types",
+              "reference/metrics",
+              "reference/cloudformation",
+              "reference/threat-model"
+            ]
+          },
+          {
+            "group": "Help",
+            "pages": [
+              "troubleshooting",
+              "faq"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Automatic node provisioning based on real-time pod scheduling requirements",
+    "EC2NodeClass for AWS-specific instance configuration (AMI, subnets, security groups)",
+    "NodePool for defining node constraints, limits, and disruption policies",
+    "Intelligent node consolidation and cost optimization via spot instances",
+    "Automated drift detection and node replacement",
+    "Support for multiple AMI families: AL2, AL2023, Bottlerocket, Windows",
+    "Capacity reservations and spot interruption handling via SQS",
+    "Flexible scheduling constraints: taints, affinities, topology spread"
+  ],
+  "publicApiSurface": [
+    "EC2NodeClass CRD (karpenter.k8s.aws/v1)",
+    "NodePool CRD (karpenter.sh/v1)",
+    "NodeClaim CRD (karpenter.sh/v1)",
+    "NodeOverlay CRD (karpenter.sh/v1alpha1)",
+    "EC2NodeClassSpec.SubnetSelectorTerms",
+    "EC2NodeClassSpec.SecurityGroupSelectorTerms",
+    "EC2NodeClassSpec.AMISelectorTerms",
+    "EC2NodeClassSpec.AMIFamily (AL2, AL2023, Bottlerocket, Custom, Windows2019, Windows2022, Windows2025)",
+    "EC2NodeClassSpec.BlockDeviceMappings",
+    "EC2NodeClassSpec.KubeletConfiguration",
+    "EC2NodeClassSpec.MetadataOptions",
+    "EC2NodeClassSpec.CapacityReservationSelectorTerms",
+    "Helm chart: oci://public.ecr.aws/karpenter/karpenter",
+    "CLI flags: --cluster-name, --interruption-queue, --feature-gates, --batch-idle-duration"
+  ]
+}
